@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>GeoServer Feature Info Example</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+ <style>
+    .leaflet-control-layers {
+      font-size: 15px;
+      font-weight: bold;
+      background: white;
+      border-radius: 6px;
+      padding: 10px;
+      box-shadow: 0 0 8px rgba(0,0,0,0.3);
+    }
+
+/* ------------------------ */
+    /* Legend Symbol CSS Added  */
+    /* ------------------------ */
+
+    .legend-icon {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      margin-right: 6px;
+      border-radius: 50%;
+    }
+
+    .ranch-icon {
+      background: red; /* Ranching stations symbol */
+    }
+
+    .sample-icon {
+      background: green; /* Sampling stations symbol */
+    }
+
+    .river-icon {
+      display: inline-block;
+      width: 20px;
+      height: 4px;
+      background: blue; /* River symbol */
+      border-radius: 2px;
+      margin-right: 6px;
+    }
+  </style>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+</head>
+<body>
+  <div id="map" style="height: 95vh;"></div>
+
+  <script>
+    // Initialize map in EPSG:3857 projection
+    var map = L.map('map', { crs: L.CRS.EPSG3857 }).setView([22.57, 88.36], 7);
+
+    // Base map
+    var osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Add GeoServer WMS layer
+    var geoLayer = L.tileLayer.wms("http://localhost:8080/geoserver/FishRanching/wms", {
+      layers: 'FishRanching:Ranching_Station_NMCG_2025_21.10',
+      format: 'image/png',
+      transparent: true,
+      version: '1.1.1'
+    }).addTo(map);
+
+// WMS Layer 1 (Sampling Station)
+    var samplingLayer = L.tileLayer.wms("http://localhost:8080/geoserver/FishRanching/wms", {
+      layers: 'FishRanching:sampling_site',
+      format: 'image/png',
+      transparent: true
+    }).addTo(map);
+
+ // WMS Layer 2 (River)
+    var gangaLayer = L.tileLayer.wms("http://localhost:8080/geoserver/FishRanching/wms", {
+      layers: 'FishRanching:GANGA_final',
+      format: 'image/png',
+      transparent: true
+    }).addTo(map);
+
+// ---------------------------  
+    // ADD LAYER CONTROL BOX HERE
+    // ---------------------------
+    var baseMaps = {
+      "OpenStreetMap": osm
+    };
+
+    var overlayMaps = {
+      "<span class='legend-icon ranch-icon'></span> Ranching Stations": geoLayer,
+      "<span class='legend-icon sample-icon'></span> SamplingStations": samplingLayer,
+      "<span class='river-icon'></span> Ganga River": gangaLayer
+    };
+
+    L.control.layers(baseMaps, overlayMaps, { collapsed: false }).addTo(map);
+    // collapsed:false => box stays open (like a panel)
+
+    // Add both layers to map by default
+    geoLayer.addTo(map);
+    gangaLayer.addTo(map);
+
+    // Handle click for GetFeatureInfo
+    map.on('click', function (e) {
+      var url = getFeatureInfoUrl(map, geoLayer, e.latlng, {
+        info_format: 'application/json',
+        propertyName: 'Name'
+      });
+
+      fetch(url)
+        .then(response => response.json())
+        .then(data => {
+          if (data.features && data.features.length > 0) {
+            var props = data.features[0].properties;
+            var content = '';
+            for (var key in props) {
+              if (props.hasOwnProperty(key)) {
+                content += '<b>' + key + ':</b> ' + props[key] + '<br>';
+              }
+            }
+            L.popup().setLatLng(e.latlng).setContent(content).openOn(map);
+          } else {
+            L.popup().setLatLng(e.latlng).setContent("No feature found").openOn(map);
+          }
+        })
+        .catch(err => console.error('Error fetching feature info:', err));
+    });
+
+    // Build GetFeatureInfo URL
+    function getFeatureInfoUrl(map, layer, latlng, params) {
+      var point = map.latLngToContainerPoint(latlng, map.getZoom());
+      var size = map.getSize();
+      var bounds = map.getBounds();
+      var bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].join(',');
+
+      var defaultParams = {
+        request: 'GetFeatureInfo',
+        service: 'WMS',
+        srs: 'EPSG:4326',
+        styles: '',
+        transparent: true,
+        version: '1.1.1',
+        format: 'image/png',
+        bbox: bbox,
+        height: size.y,
+        width: size.x,
+        layers: layer.wmsParams.layers,
+        query_layers: layer.wmsParams.layers,
+        info_format: 'application/json',
+        x: Math.round(point.x),
+        y: Math.round(point.y)
+      };
+
+      return layer._url + L.Util.getParamString(L.extend(defaultParams, params), layer._url, true);
+    }
+  </script>
+</body>
+</html>
